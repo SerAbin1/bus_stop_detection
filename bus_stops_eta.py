@@ -1,3 +1,4 @@
+import folium
 import numpy as np
 import pandas as pd
 from sklearn.cluster import DBSCAN
@@ -76,6 +77,7 @@ def compute_eta(stops, unique_stops):
     etas = pd.DataFrame(etas, columns=["A_stop", "B_stop", "eta_s"])
     etas = etas.groupby(["A_stop", "B_stop"])["eta_s"].mean().reset_index()
 
+    # merge etas with unique_stops for visualising
     etas = (
         etas.merge(
             unique_stops[["stop_id", "latitude", "longitude"]],
@@ -99,14 +101,50 @@ def compute_eta(stops, unique_stops):
     return etas
 
 
+def make_map(data, unique_stops, etas):
+    m = folium.Map(
+        location=[data["latitude"].mean(), data["longitude"].mean()], zoom_start=12
+    )
+
+    # Blue route line from raw GPS
+    gps_points = (
+        data.sort_values("timestamp")[["latitude", "longitude"]].to_numpy().tolist()
+    )
+    folium.PolyLine(gps_points, color="blue", weight=2, opacity=0.6).add_to(m)
+
+    # stop_id -> ETAs to next stops
+    eta_lookup = {}
+    for _, seg in etas.iterrows():
+        A, B, eta_min = seg.A_stop, seg.B_stop, seg.eta_s / 60.0
+        eta_lookup.setdefault(A, []).append((B, eta_min))
+
+    for _, stop in unique_stops.iterrows():
+        stop_id = stop.stop_id
+        popup = f"<b>STOP {stop_id}</b><br>Visits: {stop.visits}<br>"
+        if stop_id in eta_lookup:
+            for B, eta_min in eta_lookup[stop_id]:
+                popup += f"ETA at stop {B}: ~{eta_min:.1f} min<br>"
+
+        folium.CircleMarker(
+            [stop.latitude, stop.longitude],
+            radius=6,
+            color="red",
+            fill=True,
+            fill_opacity=0.8,
+            popup=popup,
+        ).add_to(m)
+
+    m.save("bus_map.html")
+    print("Interactive map saved")
+
+
 def main():
     data = prep_data("live_locations.json")
     stops, unique_stops = detect_stops(data)
-    print(stops)
-    print("---")
-    print(unique_stops)
-    eta = compute_eta(stops, unique_stops)
-    print(eta)
+    print("UNIQUE STOPS", unique_stops)
+    etas = compute_eta(stops, unique_stops)
+    print("COMPUTED ETAS", etas)
+    make_map(data, unique_stops, etas)
 
 
 if __name__ == "__main__":
