@@ -62,12 +62,51 @@ def group_bus_stops(stops):
     return unique_stops
 
 
+def compute_eta(stops, unique_stops):
+    etas = []
+    stops = stops.sort_values("arrival").reset_index(drop=True)
+
+    for i in range(len(stops) - 1):
+        A, B = stops.iloc[i], stops.iloc[i + 1]
+        if A.stop_id != B.stop_id:
+            eta = (B.arrival - A.departure).total_seconds()
+            if eta > 0:
+                etas.append([i, i + 1, eta])
+
+    etas = pd.DataFrame(etas, columns=["A_stop", "B_stop", "eta_s"])
+    etas = etas.groupby(["A_stop", "B_stop"])["eta_s"].mean().reset_index()
+
+    etas = (
+        etas.merge(
+            unique_stops[["stop_id", "latitude", "longitude"]],
+            left_on="A_stop",
+            right_on="stop_id",
+        )
+        .rename(columns={"latitude": "A_lat", "longitude": "A_lon"})
+        .drop(columns=["stop_id"])
+    )
+
+    etas = (
+        etas.merge(
+            unique_stops[["stop_id", "latitude", "longitude"]],
+            left_on="B_stop",
+            right_on="stop_id",
+        )
+        .rename(columns={"latitude": "B_lat", "longitude": "B_lon"})
+        .drop(columns=["stop_id"])
+    )
+
+    return etas
+
+
 def main():
     data = prep_data("live_locations.json")
     stops, unique_stops = detect_stops(data)
     print(stops)
     print("---")
     print(unique_stops)
+    eta = compute_eta(stops, unique_stops)
+    print(eta)
 
 
 if __name__ == "__main__":
