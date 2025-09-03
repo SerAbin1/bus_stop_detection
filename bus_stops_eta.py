@@ -1,4 +1,6 @@
+import numpy as np
 import pandas as pd
+from sklearn.cluster import DBSCAN
 
 
 # load and prepare the data
@@ -34,13 +36,38 @@ def detect_stops(data, speed_threshold=2, time_threshold=60):
     stops = pd.DataFrame(
         stops, columns=["arrival", "departure", "latitude", "longitude"]
     )
-    return stops
+    unique_stops = group_bus_stops(stops)
+    return stops, unique_stops
+
+
+def group_bus_stops(stops):
+    coords = np.radians(
+        stops[["latitude", "longitude"]].to_numpy()
+    )  # convert to radians
+    eps = 90 / 6371000.0  # radius in radians
+    db = DBSCAN(eps=eps, min_samples=1, metric="haversine").fit(coords)
+
+    # assign cluster labels as stop_id
+    stops["stop_id"] = db.labels_
+
+    unique_stops = (
+        stops.groupby("stop_id")
+        .agg(
+            latitude=("latitude", "mean"),
+            longitude=("longitude", "mean"),
+            visits=("stop_id", "count"),
+        )
+        .reset_index()
+    )
+    return unique_stops
 
 
 def main():
     data = prep_data("live_locations.json")
-    stops = detect_stops(data)
+    stops, unique_stops = detect_stops(data)
     print(stops)
+    print("---")
+    print(unique_stops)
 
 
 if __name__ == "__main__":
